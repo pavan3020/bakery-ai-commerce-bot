@@ -8,9 +8,8 @@ def create_upi_payment_link(order_code: str, customer_name: str, amount_rupees: 
     """
     Create a standard Razorpay Payment Link and return its id and hosted URL.
 
-    Test Mode does not support forcing a dedicated UPI-only link with
-    upi_link=True. UPI appears as a payment option when enabled for the
-    Razorpay account and available in the test checkout.
+    This creates a standard (not UPI-only) Payment Link. UPI appears as a
+    checkout option when enabled for the Razorpay account and test setup.
     """
     key_id = os.getenv("RAZORPAY_KEY_ID")
     key_secret = os.getenv("RAZORPAY_KEY_SECRET")
