@@ -4,7 +4,7 @@ import os
 import razorpay
 
 
-def create_upi_payment_link(order_code: str, customer_name: str, amount_rupees: int) -> dict:
+def create_payment_link(order_code: str, customer_name: str, amount_rupees: int) -> dict:
     """
     Create a standard Razorpay Payment Link and return its id and hosted URL.
 
