@@ -363,6 +363,9 @@ class HealthHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Bakery AI Bot is Healthy!")
 
     def do_POST(self):
+        if PAYMENT_PROVIDER != "razorpay":
+            self.send_error(404, "Razorpay webhook is disabled in mock mode")
+            return
         if self.path != "/razorpay/webhook":
             self.send_error(404, "Not Found")
             return
