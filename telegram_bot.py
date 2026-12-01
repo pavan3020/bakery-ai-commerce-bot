@@ -271,23 +271,15 @@ def _handle_razorpay_webhook(raw_body: bytes, signature: str | None):
 
     link_id = str(link_entity.get("id") or "")
     payment_id = str(payment_entity.get("id") or "")
+    link_order_id = str(link_entity.get("order_id") or "")
+    payment_order_id = str(payment_entity.get("order_id") or "")
     amount_paid_paise = int(link_entity.get("amount_paid") or 0)
-    captured_payments = link_entity.get("payments") or []
-    matching_payment = next(
-        (
-            item for item in captured_payments
-            if str(item.get("payment_id") or "") == payment_id
-            and str(item.get("plink_id") or link_id) == link_id
-            and item.get("status") == "captured"
-        ),
-        None,
-    )
-    if not link_id or not payment_id or amount_paid_paise <= 0 or not matching_payment:
-        raise ValueError("Payment link does not contain the matching captured payment")
+    if not link_id or not payment_id or amount_paid_paise <= 0:
+        raise ValueError("Payment link is missing its ID, payment ID, or paid amount")
+    if not link_order_id or payment_order_id != link_order_id:
+        raise ValueError("Captured payment does not belong to this payment link's order")
     if int(payment_entity.get("amount") or 0) != amount_paid_paise:
         raise ValueError("Payment-link paid amount does not match captured payment")
-    if int(matching_payment.get("amount") or 0) != amount_paid_paise:
-        raise ValueError("Captured payment record amount does not match payment link")
 
     result = database.confirm_paid_order(
         order_code=str(link_entity.get("reference_id") or ""),
