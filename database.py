@@ -278,6 +278,61 @@ def confirm_paid_order(order_code: str, payment_link_id: str, amount_paid_paise:
         conn.close()
 
 
+
+def confirm_mock_payment(order_code: str, customer_chat_id: int):
+    """Simulate a successful demo payment for the customer who owns the pending order."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        ph = "%s" if DATABASE_URL else "?"
+        cursor.execute(
+            f"""SELECT customer_chat_id, customer_name, flavor, weight_kg, is_eggless,
+                       message_on_cake, pickup_time, total_price, advance_amount, status,
+                       payment_status, payment_link_id
+                FROM orders WHERE order_code = {ph}""",
+            (order_code,),
+        )
+        row = cursor.fetchone()
+        if not row or int(row[0]) != int(customer_chat_id):
+            return {"status": "not_found"}
+        if row[10] == "MOCK_PAID":
+            return {"status": "already_paid"}
+        if row[9] != "PENDING_PAYMENT" or row[11] != f"MOCK-{order_code}":
+            return {"status": "not_pending"}
+
+        mock_payment_id = f"MOCK-PAY-{order_code}"
+        cursor.execute(
+            f"""UPDATE orders
+                SET status = 'CONFIRMED', payment_status = 'MOCK_PAID', payment_id = {ph}
+                WHERE order_code = {ph} AND customer_chat_id = {ph}
+                  AND status = 'PENDING_PAYMENT' AND payment_link_id = {ph}
+                  AND payment_status = 'LINK_CREATED'""",
+            (mock_payment_id, order_code, customer_chat_id, f"MOCK-{order_code}"),
+        )
+        if cursor.rowcount != 1:
+            conn.commit()
+            return {"status": "already_paid"}
+
+        _mark_customer_trusted(cursor, customer_chat_id)
+        conn.commit()
+        return {
+            "status": "confirmed",
+            "order_code": order_code,
+            "customer_chat_id": row[0],
+            "customer_name": row[1],
+            "flavor": row[2],
+            "weight_kg": row[3],
+            "total_price": row[7],
+            "advance_amount": row[8],
+            "pickup_time": row[6],
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def get_active_orders() -> list:
     conn = get_connection()
     try:
