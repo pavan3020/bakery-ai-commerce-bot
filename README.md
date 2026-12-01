@@ -51,7 +51,7 @@ The webhook endpoint verifies the HMAC-SHA256 signature using the unmodified req
 - Only a verified successful payment changes the order to `CONFIRMED` and marks the customer trusted.
 - Duplicate webhook deliveries are handled idempotently.
 
-**Test Mode note:** This implementation creates a standard Razorpay Payment Link. It does not set `upi_link=true`, which is not supported for dedicated UPI links in Test Mode. UPI will be available in checkout only if Razorpay enables it for the account/test configuration. Test transactions do not move real money.
+**Test Mode note:** This implementation creates a standard Razorpay Payment Link, whose checkout can offer UPI along with other enabled payment methods. It intentionally does not force the dedicated UPI-link mode. UPI availability depends on the payment methods enabled for the Razorpay account and test configuration. Razorpay currently documents a limit of 30 Payment Links per business in Test Mode. Test transactions do not move real money.
 
 ### 5. Test checklist
 
