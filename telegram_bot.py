@@ -264,25 +264,30 @@ def _handle_razorpay_webhook(raw_body: bytes, signature: str | None):
         raise ValueError("Payment link is not marked paid")
     if link_entity.get("currency") != "INR":
         raise ValueError("Unexpected payment-link currency")
-    if not payment_entity:
-        raise ValueError("Missing payment entity in payment_link.paid event")
-    if payment_entity.get("status") != "captured":
+    if not payment_entity or payment_entity.get("status") != "captured":
         raise ValueError("Razorpay payment is not captured")
-    if payment_entity.get("currency") != "INR":
+    if payment_entity.get("currency") not in (None, "", "INR"):
         raise ValueError("Unexpected captured-payment currency")
 
     link_id = str(link_entity.get("id") or "")
-    payment_link_id = str(payment_entity.get("payment_link_id") or "")
-    if not link_id or payment_link_id != link_id:
-        raise ValueError("Captured payment does not belong to this payment link")
-
     payment_id = str(payment_entity.get("id") or "")
-    amount_paid_paise = int(payment_entity.get("amount") or 0)
-    link_amount_paid = int(link_entity.get("amount_paid") or 0)
-    if not payment_id or amount_paid_paise <= 0:
-        raise ValueError("Missing captured payment ID or amount")
-    if link_amount_paid and link_amount_paid != amount_paid_paise:
+    amount_paid_paise = int(link_entity.get("amount_paid") or 0)
+    captured_payments = link_entity.get("payments") or []
+    matching_payment = next(
+        (
+            item for item in captured_payments
+            if str(item.get("payment_id") or "") == payment_id
+            and str(item.get("plink_id") or link_id) == link_id
+            and item.get("status") == "captured"
+        ),
+        None,
+    )
+    if not link_id or not payment_id or amount_paid_paise <= 0 or not matching_payment:
+        raise ValueError("Payment link does not contain the matching captured payment")
+    if int(payment_entity.get("amount") or 0) != amount_paid_paise:
         raise ValueError("Payment-link paid amount does not match captured payment")
+    if int(matching_payment.get("amount") or 0) != amount_paid_paise:
+        raise ValueError("Captured payment record amount does not match payment link")
 
     result = database.confirm_paid_order(
         order_code=str(link_entity.get("reference_id") or ""),
