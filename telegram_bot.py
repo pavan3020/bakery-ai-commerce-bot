@@ -23,6 +23,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 OWNER_CHAT_ID = int(os.getenv("OWNER_CHAT_ID", "0"))
 RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET")
+PAYMENT_PROVIDER = os.getenv("PAYMENT_PROVIDER", "mock").strip().lower()
 
 # Initialize Cloud PostgreSQL (Supabase) or local SQLite, including safe payment-column migrations.
 database.init_db()
@@ -144,6 +145,35 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     customer_name = update.effective_user.first_name or "Customer"
     user_text = update.message.text.strip()
 
+    if user_text.upper().startswith("PAY "):
+        if PAYMENT_PROVIDER != "mock":
+            await update.message.reply_text("Demo payments are disabled because the configured provider is not mock.")
+            return
+        order_code = user_text.split(maxsplit=1)[1].strip().upper()
+        result = database.confirm_mock_payment(order_code, chat_id)
+        if result["status"] == "already_paid":
+            await update.message.reply_text(f"ℹ️ Demo payment for {order_code} was already recorded.")
+            return
+        if result["status"] != "confirmed":
+            await update.message.reply_text("I couldn't find a pending demo order for you. Check the order reference and try again.")
+            return
+        await update.message.reply_text(
+            f"🧪 Demo payment successful (simulation only; no money was charged).\n"
+            f"🎉 Order {order_code} is now confirmed.\n"
+            f"Advance recorded: ₹{result['advance_amount']}\n"
+            f"Pickup: {result['pickup_time']}."
+        )
+        if OWNER_CHAT_ID:
+            _send_telegram_message(
+                OWNER_CHAT_ID,
+                f"DEMO PAYMENT CONFIRMED (SIMULATED): {order_code}\n"
+                f"Customer: {result['customer_name']}\n"
+                f"Cake: {result['flavor']} ({result['weight_kg']} kg)\n"
+                f"Advance (simulated): ₹{result['advance_amount']}\n"
+                f"Pickup: {result['pickup_time']}"
+            )
+        return
+
     if user_text.upper() == "CONFIRM":
         cart = PENDING_CARTS.get(chat_id)
         if not cart:
@@ -151,33 +181,49 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         if int(cart.get("advance_amount", 0)) > 0:
+            if PAYMENT_PROVIDER not in ("mock", "razorpay"):
+                await update.message.reply_text("⚠️ PAYMENT_PROVIDER must be set to 'mock' or 'razorpay'.")
+                return
+
             order_code = None
             try:
                 order_code = database.create_pending_payment_order(chat_id, customer_name, cart)
-                payment_link = create_payment_link(
-                    order_code=order_code,
-                    customer_name=customer_name,
-                    amount_rupees=int(cart["advance_amount"]),
-                )
-                database.attach_payment_link(order_code, payment_link["id"])
+                if PAYMENT_PROVIDER == "mock":
+                    database.attach_payment_link(order_code, f"MOCK-{order_code}")
+                else:
+                    payment_link = create_payment_link(
+                        order_code=order_code,
+                        customer_name=customer_name,
+                        amount_rupees=int(cart["advance_amount"]),
+                    )
+                    database.attach_payment_link(order_code, payment_link["id"])
             except Exception as exc:
                 if order_code:
                     database.mark_payment_link_failed(order_code)
-                print(f"Razorpay payment-link creation failed for {order_code or 'new order'}: {exc}")
+                print(f"Payment setup failed for {order_code or 'new order'}: {exc}")
                 await update.message.reply_text(
-                    "⚠️ I couldn't create the UPI payment link just now. Your order is not confirmed. "
+                    "⚠️ I couldn't set up the payment step. Your order is not confirmed. "
                     "Please try sending CONFIRM again in a minute."
                 )
                 return
 
             PENDING_CARTS.pop(chat_id, None)
-            await update.message.reply_text(
-                f"💳 Your ₹{cart['advance_amount']} UPI advance is required for this order.\n"
-                f"Order reference: {order_code}\n\n"
-                f"Pay securely using this Razorpay UPI link:\n{payment_link['short_url']}\n\n"
-                "Your booking will be confirmed automatically after Razorpay verifies the payment.",
-                disable_web_page_preview=True,
-            )
+            if PAYMENT_PROVIDER == "mock":
+                await update.message.reply_text(
+                    f"🧪 DEMO PAYMENT — no real money will be charged.\n"
+                    f"Order reference: {order_code}\n"
+                    f"Simulated advance: ₹{cart['advance_amount']}\n\n"
+                    f"To simulate a successful payment, reply exactly: PAY {order_code}\n"
+                    "The order will remain pending until you do this."
+                )
+            else:
+                await update.message.reply_text(
+                    f"💳 Your ₹{cart['advance_amount']} advance is required for this order.\n"
+                    f"Order reference: {order_code}\n\n"
+                    f"Pay securely using this Razorpay payment link:\n{payment_link['short_url']}\n\n"
+                    "Your booking will be confirmed automatically after Razorpay verifies the payment.",
+                    disable_web_page_preview=True,
+                )
             return
 
         PENDING_CARTS.pop(chat_id, None)
