@@ -263,20 +263,31 @@ def _handle_razorpay_webhook(raw_body: bytes, signature: str | None):
     if link_entity.get("status") != "paid":
         raise ValueError("Payment link is not marked paid")
     if link_entity.get("currency") != "INR":
-        raise ValueError("Unexpected payment currency")
-
-    if payment_entity and payment_entity.get("status") != "captured":
+        raise ValueError("Unexpected payment-link currency")
+    if not payment_entity:
+        raise ValueError("Missing payment entity in payment_link.paid event")
+    if payment_entity.get("status") != "captured":
         raise ValueError("Razorpay payment is not captured")
+    if payment_entity.get("currency") != "INR":
+        raise ValueError("Unexpected captured-payment currency")
 
-    payments = link_entity.get("payments") or []
-    payment_id = payment_entity.get("id")
-    if not payment_id and payments:
-        payment_id = payments[-1].get("payment_id") or payments[-1].get("id")
+    link_id = str(link_entity.get("id") or "")
+    payment_link_id = str(payment_entity.get("payment_link_id") or "")
+    if not link_id or payment_link_id != link_id:
+        raise ValueError("Captured payment does not belong to this payment link")
+
+    payment_id = str(payment_entity.get("id") or "")
+    amount_paid_paise = int(payment_entity.get("amount") or 0)
+    link_amount_paid = int(link_entity.get("amount_paid") or 0)
+    if not payment_id or amount_paid_paise <= 0:
+        raise ValueError("Missing captured payment ID or amount")
+    if link_amount_paid and link_amount_paid != amount_paid_paise:
+        raise ValueError("Payment-link paid amount does not match captured payment")
 
     result = database.confirm_paid_order(
         order_code=str(link_entity.get("reference_id") or ""),
-        payment_link_id=str(link_entity.get("id") or ""),
-        amount_paid_paise=int(link_entity.get("amount_paid") or 0),
+        payment_link_id=link_id,
+        amount_paid_paise=amount_paid_paise,
         payment_id=payment_id,
     )
     if result["status"] == "already_paid":
