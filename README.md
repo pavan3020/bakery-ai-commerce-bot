@@ -1,79 +1,76 @@
-# 🎂 AI-Powered Bakery Order & Advance-Booking Backend
+# 🎂 AI-Powered Bakery Order & Advance-Booking Bot
 
-A mobile-first conversational commerce backend built with **Python**, **Google Gemini API**, **Pydantic**, **PostgreSQL (Supabase)**, and **Telegram Bot API**, deployed on **Render**.
+A portfolio demonstration of conversational commerce built with **Python**, **Google Gemini**, **Pydantic**, **PostgreSQL (Supabase)**, and the **Telegram Bot API**, deployable on **Render**.
 
-## 🏗️ Architecture & Features
+> **Demo safety:** This repository defaults to a simulated payment provider. No payment gateway account, bank account, customer payment, or real money is required to demonstrate the payment workflow. The bakery is a fictional/demo scenario.
 
-- **Bilingual order extraction:** Gemini and Pydantic parse English and Telugu-English cake orders.
+## Features
+
+- **Bilingual order extraction:** Gemini and Pydantic extract cake details from English and Telugu-English messages.
 - **Deterministic pricing:** Python calculates menu prices and advance rules; the model does not set prices.
-- **Telegram ordering:** Customers create orders conversationally; the owner receives kitchen notifications and can use `/orders`.
-- **Supabase PostgreSQL:** Persists orders and customer trust status.
-- **Render health endpoint:** The existing HTTP server responds on Render's assigned `PORT` and also receives Razorpay webhooks.
-- **Razorpay Payment Links:** Advance-required orders remain pending until a signed `payment_link.paid` webhook confirms the exact INR amount and matching payment-link reference. Repeated webhooks do not confirm or notify twice.
+- **Telegram ordering:** Customers submit natural-language cake requests and confirm an order.
+- **Supabase PostgreSQL:** Persists orders, payment state, and customer trust status.
+- **Owner queue:** The configured owner can use `/orders` in Telegram to view confirmed orders.
+- **Simulated advance payments:** A pending order becomes confirmed only after the customer enters the order-specific `PAY ORD-...` demo command.
+- **Optional Razorpay integration:** The separate Razorpay path remains available for a developer who is authorized to use Razorpay Test Mode.
 
-## 💳 Step 4A — Razorpay Test Mode setup
+## Run the portfolio demo
 
-### 1. Install dependencies
+### Environment variables
 
-Render installs packages from `requirements.txt`. It now includes the `razorpay` Python SDK.
+Configure your existing variables:
 
-### 2. Add Render environment variables
+- `GEMINI_API_KEY`
+- `TELEGRAM_BOT_TOKEN`
+- `OWNER_CHAT_ID`
+- `DATABASE_URL` (Supabase PostgreSQL connection string; optional for local SQLite)
 
-Keep the existing variables and add these in **Render → your service → Environment**:
+Set:
 
-- `RAZORPAY_KEY_ID` — Test Mode Key ID from Razorpay.
-- `RAZORPAY_KEY_SECRET` — matching Test Mode Key Secret.
-- `RAZORPAY_WEBHOOK_SECRET` — a webhook secret you choose in the Razorpay dashboard. It is separate from the API Key Secret.
-
-Do not commit secrets to GitHub or put them in source files.
-
-### 3. Configure the Razorpay webhook
-
-In the Razorpay Test Mode dashboard, create a webhook with this URL:
-
-```text
-https://YOUR-RENDER-SERVICE.onrender.com/razorpay/webhook
+```env
+PAYMENT_PROVIDER=mock
 ```
 
-Set the webhook secret to the exact value stored in `RAZORPAY_WEBHOOK_SECRET`, and subscribe to:
+Do not add Razorpay credentials for the mock demonstration. Never commit API keys, bot tokens, database passwords, or webhook secrets to GitHub.
 
-```text
-payment_link.paid
-```
+### Try the bot
 
-The webhook endpoint verifies the HMAC-SHA256 signature using the unmodified request body. It then checks the paid link, captured payment, INR currency, payment-link association, database order reference, and exact advance amount before changing the order to `CONFIRMED`.
+1. Open the Telegram bot and send `/start`.
+2. Send a cake order that triggers the advance rule, for example: `2kg chocolate truffle cake, Sunday 6pm, write Happy Birthday Ravi`.
+3. Review the extracted order and reply `CONFIRM`.
+4. The bot creates a `PENDING_PAYMENT` order and displays a demo order reference, for example `ORD-123`.
+5. Reply `PAY ORD-123` using the exact reference shown by the bot.
+6. The bot records a **simulated** payment, changes the order to `CONFIRMED`, and sends a demo confirmation. No money is charged.
+7. Try the same `PAY` command again; it should report that the demo payment was already recorded.
+8. Use `/orders` from the configured owner Telegram account to see confirmed orders.
 
-### 4. Payment behaviour
+The mock payment command is bound to the Telegram chat that created the pending order. It cannot confirm another customer's order.
 
-- Orders with ₹0 advance are saved as confirmed using the existing flow.
-- Orders requiring an advance are saved as `PENDING_PAYMENT` and are not added to the confirmed kitchen queue.
-- The bot sends the hosted Razorpay Payment Link to the customer.
-- Only a verified successful payment changes the order to `CONFIRMED` and marks the customer trusted.
-- Duplicate webhook deliveries are handled idempotently.
+## Optional Razorpay Test Mode (not required for this portfolio demo)
 
-**Test Mode note:** This implementation creates a standard Razorpay Payment Link, whose checkout can offer UPI along with other enabled payment methods. It intentionally does not force the dedicated UPI-link mode. UPI availability depends on the payment methods enabled for the Razorpay account and test configuration. Razorpay currently documents a limit of 30 Payment Links per business in Test Mode. Test transactions do not move real money.
+The existing Razorpay integration is retained for future testing only. Use it only if Razorpay permits your account to use Test Mode for this purpose. Do not submit inaccurate business details or activate live payments for this demo.
 
-### 5. Test checklist
+To switch providers after obtaining authorized Test Mode access:
 
-1. Keep Razorpay in Test Mode and deploy this feature branch to a staging Render service if possible.
-2. Place a first-time order that triggers the ₹150 advance.
-3. Confirm that the bot sends a Razorpay test payment link and the database row is `PENDING_PAYMENT`.
-4. Complete the test payment using the test checkout options shown by Razorpay.
-5. Confirm that the webhook logs a successful event, the order becomes `CONFIRMED`, and both customer and owner receive notifications.
-6. Replay a webhook or send it again from Razorpay: the order and trust count must not be incremented again.
-7. Confirm that a ₹0-advance order still follows the original flow.
+1. Set `PAYMENT_PROVIDER=razorpay` in the deployment environment.
+2. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` using Test Mode credentials.
+3. Add `RAZORPAY_WEBHOOK_SECRET`, a separate secret configured on the webhook.
+4. Configure the webhook URL as `https://YOUR-RENDER-SERVICE.onrender.com/razorpay/webhook`.
+5. Subscribe to `payment_link.paid` in Test Mode.
 
-## 🗃️ Database migration
+The webhook checks the HMAC-SHA256 signature and validates payment details against the saved order before confirmation. The webhook endpoint is disabled while `PAYMENT_PROVIDER=mock`.
 
-On startup, `database.init_db()` safely adds these columns to an existing `orders` table:
+## Database
+
+On startup, `database.init_db()` creates the required tables and safely adds payment columns to an existing orders table:
 
 - `payment_link_id`
 - `payment_status`
 - `payment_id`
 
-Existing order records are retained.
+Existing orders are retained.
 
-## 🚀 Deployment notes
+## Deployment
 
 The existing Render start command can remain:
 
@@ -81,10 +78,20 @@ The existing Render start command can remain:
 python telegram_bot.py
 ```
 
-The process starts the Telegram long-polling bot and a threaded HTTP server on Render's `PORT`. Configure the webhook URL against that same Render service; no second web service is required.
+The process runs the Telegram polling bot and a small HTTP health endpoint on Render's assigned `PORT`.
+
+## Suggested resume description
+
+**AI-Powered Bakery Ordering Bot | Python, Gemini API, Telegram, Supabase, Render**
+
+Built a conversational ordering bot that extracts structured cake orders from English and Telugu-English messages using Gemini and Pydantic, applies deterministic pricing rules, stores orders in PostgreSQL, and manages pending/confirmed order states. Implemented an order-bound simulated payment workflow with idempotent confirmation and owner notifications, plus an optional Razorpay Test Mode webhook integration with HMAC signature verification.
 
 ## Roadmap
 
-- [x] Step 4A: Razorpay Test Mode Payment Links and signed webhook confirmation (implementation branch).
-- [ ] Step 4C: Meta WhatsApp Cloud API adapter.
-- [ ] Pilot: Run a 2-week bakery trial and record conversion metrics.
+- [x] Conversational order extraction and pricing
+- [x] Telegram ordering and owner queue
+- [x] Supabase persistence and order states
+- [x] Safe simulated payment flow for portfolio demos
+- [x] Optional Razorpay Test Mode implementation (separate provider)
+- [ ] Automated integration tests against a disposable test database
+- [ ] Optional WhatsApp Cloud API adapter
