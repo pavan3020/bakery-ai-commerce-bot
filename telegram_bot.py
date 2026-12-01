@@ -15,7 +15,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 import database
-from razorpay_payments import create_upi_payment_link
+from razorpay_payments import create_payment_link
 
 # --- 1. LOAD ENVIRONMENT VARIABLES ---
 load_dotenv()
@@ -154,7 +154,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             order_code = None
             try:
                 order_code = database.create_pending_payment_order(chat_id, customer_name, cart)
-                payment_link = create_upi_payment_link(
+                payment_link = create_payment_link(
                     order_code=order_code,
                     customer_name=customer_name,
                     amount_rupees=int(cart["advance_amount"]),
