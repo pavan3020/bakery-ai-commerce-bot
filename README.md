@@ -6,15 +6,13 @@ I built this as a hands-on portfolio project to explore how an AI model can fit 
 
 **Built with:** Python · Google Gemini · Pydantic · Telegram Bot API · PostgreSQL (Supabase) · Render
 
-## Try the live bot
+## Demo
 
-[**Open @BookfromBakerybot on Telegram**](https://t.me/BookfromBakerybot) and tap **Start** to try the ordering conversation.
+[Try the live bot on Telegram](https://t.me/BookfromBakerybot)
 
-## Demo video
+![Bakery Bot Demo](screenshots/bakery-bot-test.gif)
 
-[**Watch the 10-second bot demo**](screenshots/bakery-bot-demo.mp4)
-
-The video shows the bot in action. You can also open the live Telegram demo above and try your own cake request.
+[Watch the MP4 version](screenshots/bakery-bot-demo.mp4)
 
 ## See it in action
 
