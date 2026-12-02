@@ -10,7 +10,7 @@ I built this as a hands-on portfolio project to explore how an AI model can fit 
 
 [Try the live bot on Telegram](https://t.me/BookfromBakerybot)
 
-![Bakery Bot Demo](screenshots/bakery-bot-test.gif)
+![Bakery Bot Demo](screenshots/tele_bot_test.gif)
 
 [Watch the MP4 version](screenshots/bakery-bot-demo.mp4)
 
