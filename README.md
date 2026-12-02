@@ -1,109 +1,118 @@
-# 🎂 AI-Powered Bakery Order & Advance-Booking Bot
+# AI-Powered Bakery Ordering Bot
 
-A portfolio demonstration of conversational commerce built with **Python**, **Google Gemini**, **Pydantic**, **PostgreSQL (Supabase)**, and the **Telegram Bot API**, deployable on **Render**.
+A Telegram bot that turns a customer's cake request into a structured order — from understanding the message to calculating the price, saving the order, and tracking its confirmation.
 
-> **Demo safety:** This repository defaults to a simulated payment provider. No payment gateway account, bank account, customer payment, or real money is required to demonstrate the payment workflow. The bakery is a fictional/demo scenario.
+I built this as a hands-on portfolio project to explore how an AI model can fit into a practical application. The demo uses a fictional bakery scenario; it is not a live bakery or commercial ordering service.
 
-## Demo screenshots
+**Built with:** Python · Google Gemini · Pydantic · Telegram Bot API · PostgreSQL (Supabase) · Render
 
-These screenshots show the Telegram bot's customer interaction and owner order-management flow.
+## See it in action
 
-| Customer interaction | Order confirmation |
+The screenshots below are from the running Telegram demo.
+
+| Starting a conversation | Reviewing an order |
 | --- | --- |
-| ![Bot conversation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/sstart.png) | ![Order confirmation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/confirming.png) |
+| ![Telegram bot conversation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/sstart.png) | ![Order confirmation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/confirming.png) |
 
 **Owner order queue**
 
-![Owner orders](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/owner_q.png)
+![Owner order queue in Telegram](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/owner_q.png)
 
-## Features
+## What it does
 
-- **Bilingual order extraction:** Gemini and Pydantic extract cake details from English and Telugu-English messages.
-- **Deterministic pricing:** Python calculates menu prices and advance rules; the model does not set prices.
-- **Telegram ordering:** Customers submit natural-language cake requests and confirm an order.
-- **Supabase PostgreSQL:** Persists orders, payment state, and customer trust status.
-- **Owner queue:** The configured owner can use `/orders` in Telegram to view confirmed orders.
-- **Simulated advance payments:** A pending order becomes confirmed only after the customer enters the order-specific `PAY ORD-...` demo command.
-- **Optional Razorpay integration:** The separate Razorpay path remains available for a developer who is authorized to use Razorpay Test Mode.
+- **Understands natural-language cake requests.** Customers can describe what they want in English or Telugu-English. Gemini helps extract details, and Pydantic validates the structured result.
+- **Keeps pricing predictable.** The application calculates prices and advance-payment requirements using Python rules rather than asking the AI model to invent a price.
+- **Tracks the order lifecycle.** Orders are saved in Supabase PostgreSQL and move through pending-payment and confirmed states.
+- **Provides an owner view.** An authorized Telegram account can use `/orders` to see confirmed orders.
+- **Demonstrates a safe payment flow.** In mock mode, a customer confirms a pending order with its order-specific `PAY ORD-...` command. This records a simulated payment only — no money is collected.
 
-## Run the portfolio demo
+## A few implementation decisions
 
-### Environment variables
+I wanted the AI to help with language understanding without giving it control over important business rules. That is why the model extracts order details, while Python handles pricing and order-state changes.
 
-Configure your existing variables:
+The mock payment flow is also deliberate. It makes the project straightforward to run and demonstrate without connecting a real payment account. The command is tied to the Telegram chat that created the pending order, and repeating a completed payment command does not create another payment confirmation.
+
+## Try the demo
+
+The deployed portfolio version uses mock payments by default.
+
+1. Open the Telegram bot and send `/start`.
+2. Send a cake request, for example: `2kg chocolate truffle cake, Sunday 6pm, write Happy Birthday Ravi`.
+3. Review the extracted details and reply `CONFIRM`.
+4. If an advance is required, the bot creates a pending order and shows its order reference.
+5. Reply with `PAY ` followed by the exact reference shown by the bot (for example, `PAY ORD-123`).
+6. The bot records the simulated payment and confirms the order.
+7. From the configured owner Telegram account, send `/orders` to view confirmed orders.
+
+The order reference in this example is illustrative; use the reference returned by your own bot session.
+
+## Run it yourself
+
+### Requirements
+
+- Python
+- A Telegram bot token
+- A Google Gemini API key
+- A database connection (Supabase PostgreSQL for deployment; local SQLite is supported by the project)
+
+### Configure environment variables
+
+Set the following in your local environment or deployment dashboard:
 
 - `GEMINI_API_KEY`
 - `TELEGRAM_BOT_TOKEN`
 - `OWNER_CHAT_ID`
-- `DATABASE_URL` (Supabase PostgreSQL connection string; optional for local SQLite)
+- `DATABASE_URL` (use your Supabase PostgreSQL connection string; optional when using local SQLite)
 
-Set:
+For the portfolio demo, set:
 
 ```env
 PAYMENT_PROVIDER=mock
 ```
 
-Do not add Razorpay credentials for the mock demonstration. Never commit API keys, bot tokens, database passwords, or webhook secrets to GitHub.
+Install dependencies and start the bot:
 
-### Try the bot
+```bash
+pip install -r requirements.txt
+python telegram_bot.py
+```
 
-1. Open the Telegram bot and send `/start`.
-2. Send a cake order that triggers the advance rule, for example: `2kg chocolate truffle cake, Sunday 6pm, write Happy Birthday Ravi`.
-3. Review the extracted order and reply `CONFIRM`.
-4. The bot creates a `PENDING_PAYMENT` order and displays a demo order reference, for example `ORD-123`.
-5. Reply `PAY ORD-123` using the exact reference shown by the bot.
-6. The bot records a **simulated** payment, changes the order to `CONFIRMED`, and sends a demo confirmation. No money is charged.
-7. Try the same `PAY` command again; it should report that the demo payment was already recorded.
-8. Use `/orders` from the configured owner Telegram account to see confirmed orders.
+Never commit API keys, Telegram tokens, database passwords, or webhook secrets to the repository.
 
-The mock payment command is bound to the Telegram chat that created the pending order. It cannot confirm another customer's order.
+## Payment integration
 
-## Optional Razorpay Test Mode (not required for this portfolio demo)
+Mock payments are the default and are all that is needed to try the project.
 
-The existing Razorpay integration is retained for future testing only. Use it only if Razorpay permits your account to use Test Mode for this purpose. Do not submit inaccurate business details or activate live payments for this demo.
-
-To switch providers after obtaining authorized Test Mode access:
-
-1. Set `PAYMENT_PROVIDER=razorpay` in the deployment environment.
-2. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` using Test Mode credentials.
-3. Add `RAZORPAY_WEBHOOK_SECRET`, a separate secret configured on the webhook.
-4. Configure the webhook URL as `https://YOUR-RENDER-SERVICE.onrender.com/razorpay/webhook`.
-5. Subscribe to `payment_link.paid` in Test Mode.
-
-The webhook checks the HMAC-SHA256 signature and validates payment details against the saved order before confirmation. The webhook endpoint is disabled while `PAYMENT_PROVIDER=mock`.
-
-## Database
-
-On startup, `database.init_db()` creates the required tables and safely adds payment columns to an existing orders table:
-
-- `payment_link_id`
-- `payment_status`
-- `payment_id`
-
-Existing orders are retained.
+The repository also contains an optional Razorpay integration with a webhook that checks the HMAC-SHA256 signature and validates payment details against the saved order. It is retained as an additional implementation example, not as a requirement for running the demo. Only use it with authorized Razorpay Test Mode credentials and an account permitted to use Test Mode for this purpose. Do not use live payments for this portfolio project or provide inaccurate business details.
 
 ## Deployment
 
-The existing Render start command can remain:
+The bot has been deployed on Render. The start command is:
 
 ```bash
 python telegram_bot.py
 ```
 
-The process runs the Telegram polling bot and a small HTTP health endpoint on Render's assigned `PORT`.
+The deployment uses environment variables for its Telegram token, Gemini key, owner chat ID, database connection, and payment provider. Keep staging credentials and data separate from any unrelated production services.
 
-## Suggested resume description
+## What I learned
 
-**AI-Powered Bakery Ordering Bot | Python, Gemini API, Telegram, Supabase, Render**
+This project gave me practical experience connecting an LLM to a real application workflow: validating model output, keeping business logic deterministic, persisting state in a database, handling Telegram interactions, and deploying a Python service. It also helped me think about safe demo design — especially keeping simulated payments clearly separate from real transactions.
 
-Built a conversational ordering bot that extracts structured cake orders from English and Telugu-English messages using Gemini and Pydantic, applies deterministic pricing rules, stores orders in PostgreSQL, and manages pending/confirmed order states. Implemented an order-bound simulated payment workflow with idempotent confirmation and owner notifications, plus an optional Razorpay Test Mode webhook integration with HMAC signature verification.
+## Tech stack
 
-## Roadmap
+| Area | Technology |
+| --- | --- |
+| Application | Python |
+| AI-assisted extraction | Google Gemini |
+| Data validation | Pydantic |
+| Chat interface | Telegram Bot API |
+| Database | PostgreSQL / Supabase |
+| Deployment | Render |
+| Optional payment example | Razorpay Test Mode integration |
 
-- [x] Conversational order extraction and pricing
-- [x] Telegram ordering and owner queue
-- [x] Supabase persistence and order states
-- [x] Safe simulated payment flow for portfolio demos
-- [x] Optional Razorpay Test Mode implementation (separate provider)
-- [ ] Automated integration tests against a disposable test database
-- [ ] Optional WhatsApp Cloud API adapter
+## Next improvements
+
+- Add automated integration tests using a disposable test database.
+- Expand validation and error-handling coverage for unusual or incomplete order requests.
+- Explore a WhatsApp adapter as a separate interface to the same ordering workflow.
