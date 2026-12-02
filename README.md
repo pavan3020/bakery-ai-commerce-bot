@@ -4,6 +4,18 @@ A portfolio demonstration of conversational commerce built with **Python**, **Go
 
 > **Demo safety:** This repository defaults to a simulated payment provider. No payment gateway account, bank account, customer payment, or real money is required to demonstrate the payment workflow. The bakery is a fictional/demo scenario.
 
+## Demo screenshots
+
+These screenshots show the Telegram bot's customer interaction and owner order-management flow.
+
+| Customer interaction | Order confirmation |
+| --- | --- |
+| ![Bot conversation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/sstart.png) | ![Order confirmation](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/confirming.png) |
+
+**Owner order queue**
+
+![Owner orders](https://raw.githubusercontent.com/pavan3020/bakery-ai-commerce-bot/main/screenshots/owner_q.png)
+
 ## Features
 
 - **Bilingual order extraction:** Gemini and Pydantic extract cake details from English and Telugu-English messages.
