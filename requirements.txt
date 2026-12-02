@@ -3,3 +3,4 @@ pydantic
 python-telegram-bot
 psycopg[binary]
 python-dotenv
+razorpay
