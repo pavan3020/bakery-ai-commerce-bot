@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -72,6 +73,38 @@ class MockPaymentTests(unittest.TestCase):
         )
         self.assertTrue(order_code.startswith("ORD-"))
         self.assertIsNone(self._trust_row())
+
+    def test_order_insert_is_rolled_back_if_order_code_update_fails(self):
+        conn = database.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM orders")
+            orders_before = cursor.fetchone()[0]
+            cursor.execute("""
+                CREATE TRIGGER fail_order_code_update
+                BEFORE UPDATE OF order_code ON orders
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated order code update failure');
+                END
+            """)
+            conn.commit()
+        finally:
+            conn.close()
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            database.save_confirmed_order(
+                self.chat_id, "Demo Customer", {**self.order, "advance_amount": 0}
+            )
+
+        conn = database.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM orders")
+            orders_after = cursor.fetchone()[0]
+        finally:
+            conn.close()
+
+        self.assertEqual(orders_after, orders_before)
 
 
 if __name__ == "__main__":
