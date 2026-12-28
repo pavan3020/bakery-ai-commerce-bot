@@ -35,33 +35,43 @@ class MockPaymentTests(unittest.TestCase):
         os.chdir(self.previous_cwd)
         self.temp_dir.cleanup()
 
-    def test_payment_confirms_only_the_owning_customer_order(self):
-        result = database.confirm_mock_payment(self.order_code, self.chat_id)
-        self.assertEqual(result["status"], "confirmed")
-        self.assertEqual(result["advance_amount"], 150)
-        self.assertTrue(database.is_trusted_customer(self.chat_id))
-
-    def test_another_customer_cannot_confirm_order(self):
-        result = database.confirm_mock_payment(self.order_code, self.chat_id + 1)
-        self.assertEqual(result["status"], "not_found")
-        self.assertFalse(database.is_trusted_customer(self.chat_id))
-
-    def test_repeated_mock_payment_is_idempotent(self):
-        first = database.confirm_mock_payment(self.order_code, self.chat_id)
-        second = database.confirm_mock_payment(self.order_code, self.chat_id)
-        self.assertEqual(first["status"], "confirmed")
-        self.assertEqual(second["status"], "already_paid")
-
+    def _trust_row(self):
         conn = database.get_connection()
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT completed_orders FROM customer_trust WHERE customer_chat_id = ?",
+                "SELECT completed_orders, is_trusted FROM customer_trust WHERE customer_chat_id = ?",
                 (self.chat_id,),
             )
-            self.assertEqual(cursor.fetchone()[0], 1)
+            return cursor.fetchone()
         finally:
             conn.close()
+
+    def test_payment_confirms_order_without_marking_customer_trusted(self):
+        result = database.confirm_mock_payment(self.order_code, self.chat_id)
+        self.assertEqual(result["status"], "confirmed")
+        self.assertEqual(result["advance_amount"], 150)
+        self.assertIsNone(self._trust_row())
+
+    def test_another_customer_cannot_confirm_order(self):
+        result = database.confirm_mock_payment(self.order_code, self.chat_id + 1)
+        self.assertEqual(result["status"], "not_found")
+        self.assertIsNone(self._trust_row())
+
+    def test_repeated_mock_payment_is_idempotent_and_does_not_change_trust(self):
+        first = database.confirm_mock_payment(self.order_code, self.chat_id)
+        second = database.confirm_mock_payment(self.order_code, self.chat_id)
+        self.assertEqual(first["status"], "confirmed")
+        self.assertEqual(second["status"], "already_paid")
+        self.assertIsNone(self._trust_row())
+
+    def test_no_advance_order_is_saved_without_marking_customer_trusted(self):
+        order = {**self.order, "advance_amount": 0}
+        order_code = database.save_confirmed_order(
+            self.chat_id, "Demo Customer", order
+        )
+        self.assertTrue(order_code.startswith("ORD-"))
+        self.assertIsNone(self._trust_row())
 
 
 if __name__ == "__main__":

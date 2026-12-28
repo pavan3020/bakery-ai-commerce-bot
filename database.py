@@ -105,44 +105,52 @@ def is_trusted_customer(chat_id: int) -> bool:
         conn.close()
 
 
-def _insert_order(chat_id: int, customer_name: str, order_data: dict, status: str, payment_status: str):
-    """Insert an order and assign its public order code in one transaction."""
+def _insert_order(cursor, chat_id: int, customer_name: str, order_data: dict, status: str, payment_status: str):
+    """Insert an order and assign its public code using the caller's transaction."""
+    ph = "%s" if DATABASE_URL else "?"
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    values = (
+        chat_id, customer_name, order_data["flavor"], order_data["weight_kg"],
+        int(order_data["is_eggless"]), int(order_data["is_custom_design"]),
+        order_data["message_on_cake"], order_data["pickup_time"],
+        order_data["total_price"], order_data["advance_amount"],
+        status, created_at, payment_status,
+    )
+    if DATABASE_URL:
+        cursor.execute("""
+            INSERT INTO orders (
+                customer_chat_id, customer_name, flavor, weight_kg, is_eggless,
+                is_custom_design, message_on_cake, pickup_time, total_price,
+                advance_amount, status, created_at, payment_status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, values)
+        row_id = cursor.fetchone()[0]
+    else:
+        cursor.execute("""
+            INSERT INTO orders (
+                customer_chat_id, customer_name, flavor, weight_kg, is_eggless,
+                is_custom_design, message_on_cake, pickup_time, total_price,
+                advance_amount, status, created_at, payment_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, values)
+        row_id = cursor.lastrowid
+
+    order_code = f"ORD-{100 + row_id}"
+    cursor.execute(
+        f"UPDATE orders SET order_code = {ph} WHERE id = {ph}",
+        (order_code, row_id),
+    )
+    return order_code
+
+
+def save_confirmed_order(chat_id: int, customer_name: str, order_data: dict) -> str:
+    """Save a no-advance order in one transaction."""
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        ph = "%s" if DATABASE_URL else "?"
-        created_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-        values = (
-            chat_id, customer_name, order_data["flavor"], order_data["weight_kg"],
-            int(order_data["is_eggless"]), int(order_data["is_custom_design"]),
-            order_data["message_on_cake"], order_data["pickup_time"],
-            order_data["total_price"], order_data["advance_amount"],
-            status, created_at, payment_status,
-        )
-        if DATABASE_URL:
-            cursor.execute("""
-                INSERT INTO orders (
-                    customer_chat_id, customer_name, flavor, weight_kg, is_eggless,
-                    is_custom_design, message_on_cake, pickup_time, total_price,
-                    advance_amount, status, created_at, payment_status
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                RETURNING id
-            """, values)
-            row_id = cursor.fetchone()[0]
-        else:
-            cursor.execute("""
-                INSERT INTO orders (
-                    customer_chat_id, customer_name, flavor, weight_kg, is_eggless,
-                    is_custom_design, message_on_cake, pickup_time, total_price,
-                    advance_amount, status, created_at, payment_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, values)
-            row_id = cursor.lastrowid
-
-        order_code = f"ORD-{100 + row_id}"
-        cursor.execute(
-            f"UPDATE orders SET order_code = {ph} WHERE id = {ph}",
-            (order_code, row_id),
+        order_code = _insert_order(
+            cursor, chat_id, customer_name, order_data, "CONFIRMED", "NOT_REQUIRED"
         )
         conn.commit()
         return order_code
@@ -153,35 +161,21 @@ def _insert_order(chat_id: int, customer_name: str, order_data: dict, status: st
         conn.close()
 
 
-def _mark_customer_trusted(cursor, chat_id: int):
-    ph = "%s" if DATABASE_URL else "?"
-    cursor.execute(f"""
-        INSERT INTO customer_trust (customer_chat_id, completed_orders, is_trusted)
-        VALUES ({ph}, 1, 1)
-        ON CONFLICT(customer_chat_id) DO UPDATE SET
-            completed_orders = customer_trust.completed_orders + 1,
-            is_trusted = 1
-    """, (chat_id,))
-
-
-def save_confirmed_order(chat_id: int, customer_name: str, order_data: dict) -> str:
-    """Save a no-advance order as confirmed and retain existing trust behaviour."""
-    order_code = _insert_order(chat_id, customer_name, order_data, "CONFIRMED", "NOT_REQUIRED")
+def create_pending_payment_order(chat_id: int, customer_name: str, order_data: dict) -> str:
+    """Persist an advance-required order in one transaction."""
     conn = get_connection()
     try:
-        _mark_customer_trusted(conn.cursor(), chat_id)
+        cursor = conn.cursor()
+        order_code = _insert_order(
+            cursor, chat_id, customer_name, order_data, "PENDING_PAYMENT", "CREATING"
+        )
         conn.commit()
+        return order_code
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
-    return order_code
-
-
-def create_pending_payment_order(chat_id: int, customer_name: str, order_data: dict) -> str:
-    """Persist an advance-required order without confirming or trusting the customer."""
-    return _insert_order(chat_id, customer_name, order_data, "PENDING_PAYMENT", "CREATING")
 
 
 def attach_payment_link(order_code: str, payment_link_id: str):
@@ -256,7 +250,6 @@ def confirm_paid_order(order_code: str, payment_link_id: str, amount_paid_paise:
             return {"status": "already_paid"}
 
         customer_chat_id, customer_name, flavor, weight_kg, eggless, message, pickup, total, advance = row[:9]
-        _mark_customer_trusted(cursor, customer_chat_id)
         conn.commit()
         return {
             "status": "confirmed",
@@ -313,7 +306,6 @@ def confirm_mock_payment(order_code: str, customer_chat_id: int):
             conn.commit()
             return {"status": "already_paid"}
 
-        _mark_customer_trusted(cursor, customer_chat_id)
         conn.commit()
         return {
             "status": "confirmed",
