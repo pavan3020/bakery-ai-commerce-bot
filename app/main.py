@@ -1,7 +1,9 @@
 from collections.abc import Generator
 from contextlib import asynccontextmanager
 from database import fetch_business_orders, update_business_order_status
-from app.schemas.orders import OrderCreateRequest, OrderResponse,OrderStatus, OrderStatusUpdateRequest
+from app.schemas.orders import OrderCreateRequest, OrderResponse,OrderStatus, OrderStatusUpdateRequest,ChatOrderRequest, ChatOrderResponse
+from app.services.ai_order_service import extract_order_from_message
+
 from database import (
     create_business_order,
     fetch_business_menu,
@@ -135,3 +137,49 @@ def change_business_order_status(
     raise HTTPException(status_code=404, detail="Order not found for business")
 
   return updated_order
+
+@app.post(
+    "/businesses/{business_id}/chat-order",
+    response_model=ChatOrderResponse,
+)
+def place_business_chat_order(
+    business_id: int,
+    payload: ChatOrderRequest,
+    db=Depends(get_db),
+):
+  menu = fetch_business_menu(db, business_id)
+  if menu is None:
+    raise HTTPException(status_code=404, detail="Business not found")
+
+  try:
+    extraction = extract_order_from_message(
+        message=payload.message,
+        menu_items=menu,
+    )
+  except RuntimeError as exc:
+    raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+  if extraction.clarification_needed or not extraction.items:
+    return ChatOrderResponse(
+        clarification_needed=True,
+        assistant_reply=extraction.assistant_reply,
+        order=None,
+    )
+
+  try:
+    created_order = create_business_order(
+        conn=db,
+        business_id=business_id,
+        customer_name=payload.customer_name,
+        customer_phone=payload.customer_phone,
+        notes=extraction.notes,
+        items=[item.model_dump() for item in extraction.items],
+    )
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+  return ChatOrderResponse(
+      clarification_needed=False,
+      assistant_reply=extraction.assistant_reply,
+      order=created_order,
+  )
