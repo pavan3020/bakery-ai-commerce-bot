@@ -1,6 +1,9 @@
 from collections.abc import Generator
 from contextlib import asynccontextmanager
+
+from app.schemas.orders import OrderCreateRequest, OrderResponse
 from database import (
+    create_business_order,
     fetch_business_menu,
     get_connection,
     init_db,
@@ -59,3 +62,31 @@ def get_business_menu(business_id: int, db=Depends(get_db)):
   if menu is None:
     raise HTTPException(status_code=404, detail="Business not found")
   return menu
+
+
+@app.post(
+    "/businesses/{business_id}/orders",
+    response_model=OrderResponse,
+    status_code=201,
+)
+def place_business_order(
+    business_id: int,
+    payload: OrderCreateRequest,
+    db=Depends(get_db),
+):
+  try:
+    order = create_business_order(
+        conn=db,
+        business_id=business_id,
+        customer_name=payload.customer_name,
+        customer_phone=payload.customer_phone,
+        notes=payload.notes,
+        items=[item.model_dump() for item in payload.items],
+    )
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+  if order is None:
+    raise HTTPException(status_code=404, detail="Business not found")
+
+  return order
