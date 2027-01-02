@@ -1,6 +1,7 @@
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
+import uuid
 import psycopg
 from dotenv import load_dotenv
 
@@ -83,6 +84,34 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_menu_items_business_id ON"
             " menu_items(business_id)"
         )
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS business_orders (
+                id SERIAL PRIMARY KEY,
+                order_code TEXT UNIQUE NOT NULL,
+                business_id INTEGER NOT NULL REFERENCES businesses(id),
+                customer_name TEXT NOT NULL,
+                customer_phone TEXT NOT NULL,
+                notes TEXT,
+                total_amount REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                created_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("""
+                CREATE TABLE IF NOT EXISTS business_order_items (
+                    id SERIAL PRIMARY KEY,
+                    order_id INTEGER NOT NULL REFERENCES business_orders(id) ON DELETE CASCADE,
+                    menu_item_id INTEGER NOT NULL REFERENCES menu_items(id),
+                    item_name TEXT NOT NULL,
+                    unit_price REAL NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    line_total REAL NOT NULL
+                )
+            """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_business_orders_business_id ON"
+            " business_orders(business_id)"
+        )
     else:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS orders (
@@ -131,7 +160,34 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_menu_items_business_id ON"
             " menu_items(business_id)"
         )
-            
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS business_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_code TEXT UNIQUE NOT NULL,
+                business_id INTEGER NOT NULL REFERENCES businesses(id),
+                customer_name TEXT NOT NULL,
+                customer_phone TEXT NOT NULL,
+                notes TEXT,
+                total_amount REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'PENDING',
+                created_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("""
+                CREATE TABLE IF NOT EXISTS business_order_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    order_id INTEGER NOT NULL REFERENCES business_orders(id) ON DELETE CASCADE,
+                    menu_item_id INTEGER NOT NULL REFERENCES menu_items(id),
+                    item_name TEXT NOT NULL,
+                    unit_price REAL NOT NULL,
+                    quantity INTEGER NOT NULL,
+                    line_total REAL NOT NULL
+                )
+            """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_business_orders_business_id ON"
+            " business_orders(business_id)"
+        )
 
     _ensure_payment_columns(cursor)
     conn.commit()
@@ -454,3 +510,139 @@ def fetch_business_menu(conn, business_id: int) -> list[dict] | None:
       for row in rows
   ]
 
+def create_business_order(
+    conn,
+    business_id: int,
+    customer_name: str,
+    customer_phone: str,
+    notes: str | None,
+    items: list[dict],
+) -> dict | None:
+  """Atomically validate business + menu items, calculate total server-side,
+
+  and insert order + line items. Returns None if business not found,
+  or raises ValueError if any menu item is invalid/unavailable for this
+  business.
+  """
+  cursor = conn.cursor()
+  ph = "%s" if DATABASE_URL else "?"
+
+  try:
+    cursor.execute(
+        f"SELECT id FROM businesses WHERE id = {ph} AND is_active = 1",
+        (business_id,),
+    )
+    if cursor.fetchone() is None:
+      return None
+
+    # Combine duplicate menu_item_ids in the same payload cleanly
+    merged_quantities: dict[int, int] = {}
+    for entry in items:
+      mid = entry["menu_item_id"]
+      merged_quantities[mid] = merged_quantities.get(mid, 0) + entry["quantity"]
+
+    resolved_items: list[dict] = []
+    total_amount = 0.0
+
+    for menu_item_id, quantity in merged_quantities.items():
+      cursor.execute(
+          f"""
+                SELECT id, name, price
+                FROM menu_items
+                WHERE id = {ph} AND business_id = {ph} AND is_available = 1
+                """,
+          (menu_item_id, business_id),
+      )
+      row = cursor.fetchone()
+      if row is None:
+        raise ValueError(
+            f"Menu item {menu_item_id} is unavailable or does not belong to"
+            f" business {business_id}"
+        )
+
+      unit_price = float(row[2])
+      line_total = round(unit_price * quantity, 2)
+      total_amount = round(total_amount + line_total, 2)
+      resolved_items.append({
+          "menu_item_id": row[0],
+          "item_name": row[1],
+          "unit_price": unit_price,
+          "quantity": quantity,
+          "line_total": line_total,
+      })
+
+    order_code = f"ORD-{uuid.uuid4().hex[:8].upper()}"
+    created_at = datetime.now(timezone.utc).isoformat()
+
+    if DATABASE_URL:
+      cursor.execute(
+          """
+                INSERT INTO business_orders
+                    (order_code, business_id, customer_name, customer_phone, notes, total_amount, status, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+          (
+              order_code,
+              business_id,
+              customer_name,
+              customer_phone,
+              notes,
+              total_amount,
+              "PENDING",
+              created_at,
+          ),
+      )
+      order_id = cursor.fetchone()[0]
+    else:
+      cursor.execute(
+          """
+                INSERT INTO business_orders
+                    (order_code, business_id, customer_name, customer_phone, notes, total_amount, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+          (
+              order_code,
+              business_id,
+              customer_name,
+              customer_phone,
+              notes,
+              total_amount,
+              "PENDING",
+              created_at,
+          ),
+      )
+      order_id = cursor.lastrowid
+
+    for item in resolved_items:
+      cursor.execute(
+          f"""
+                INSERT INTO business_order_items
+                    (order_id, menu_item_id, item_name, unit_price, quantity, line_total)
+                VALUES ({ph}, {ph}, {ph}, {ph}, {ph}, {ph})
+                """,
+          (
+              order_id,
+              item["menu_item_id"],
+              item["item_name"],
+              item["unit_price"],
+              item["quantity"],
+              item["line_total"],
+          ),
+      )
+
+    conn.commit()
+    return {
+        "id": order_id,
+        "order_code": order_code,
+        "business_id": business_id,
+        "customer_name": customer_name,
+        "customer_phone": customer_phone,
+        "notes": notes,
+        "total_amount": total_amount,
+        "status": "PENDING",
+        "items": resolved_items,
+    }
+  except Exception:
+    conn.rollback()
+    raise
