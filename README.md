@@ -34,6 +34,9 @@ The screenshots below are from the running Telegram demo.
 - **Provides an owner view.** An authorized Telegram account can use `/orders` to see confirmed orders.
 - **Demonstrates a safe payment flow.** In mock mode, a customer confirms a pending order with its order-specific `PAY ORD-...` command. This records a simulated payment only — no money is collected.
 
+python -m unittest discover -s tests -v
+ 
+
 ## A few implementation decisions
 
 I wanted the AI to help with language understanding without giving it control over important business rules. That is why the model extracts order details, while Python handles pricing and order-state changes.
