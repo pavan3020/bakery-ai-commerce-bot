@@ -4,3 +4,6 @@ python-telegram-bot
 psycopg[binary]
 python-dotenv
 razorpay
+fastapi
+uvicorn
+httpx

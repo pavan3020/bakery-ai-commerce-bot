@@ -61,6 +61,28 @@ def init_db():
                 is_trusted INTEGER DEFAULT 0
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS businesses (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                business_type TEXT NOT NULL,
+                is_active INTEGER DEFAULT 1
+            )
+        """)
+        cursor.execute("""
+                CREATE TABLE IF NOT EXISTS menu_items (
+                    id SERIAL PRIMARY KEY,
+                    business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    category TEXT NOT NULL,
+                    is_available INTEGER DEFAULT 1
+                )
+            """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_menu_items_business_id ON"
+            " menu_items(business_id)"
+        )
     else:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS orders (
@@ -87,6 +109,29 @@ def init_db():
                 is_trusted INTEGER DEFAULT 0
             )
         """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS businesses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                business_type TEXT NOT NULL,
+                is_active INTEGER DEFAULT 1
+            )
+        """)
+        cursor.execute("""
+                CREATE TABLE IF NOT EXISTS menu_items (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    business_id INTEGER NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    category TEXT NOT NULL,
+                    is_available INTEGER DEFAULT 1
+                )
+            """)
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_menu_items_business_id ON"
+            " menu_items(business_id)"
+        )
+            
 
     _ensure_payment_columns(cursor)
     conn.commit()
@@ -339,3 +384,73 @@ def get_active_orders() -> list:
         return cursor.fetchall()
     finally:
         conn.close()
+
+def seed_sample_businesses_and_menus() -> None:
+  """Insert initial sample businesses & menu items only if businesses table is empty."""
+  conn = get_connection()
+  try:
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM businesses")
+    if cursor.fetchone()[0] > 0:
+      return
+
+    ph = "%s" if DATABASE_URL else "?"
+    cursor.execute(
+        f"INSERT INTO businesses (id, name, business_type) VALUES ({ph}, {ph},"
+        f" {ph})",
+        (101, "Sweet Crumbs Bakery", "bakery"),
+    )
+    cursor.execute(
+        f"INSERT INTO businesses (id, name, business_type) VALUES ({ph}, {ph},"
+        f" {ph})",
+        (202, "Spice Route Kitchen", "restaurant"),
+    )
+    items = [
+        (101, "Chocolate Cake", 800.0, "Cakes"),
+        (101, "Black Forest Cake", 600.0, "Cakes"),
+        (202, "Chicken Biryani", 250.0, "Main Course"),
+        (202, "Paneer Butter Masala", 220.0, "Main Course"),
+    ]
+    for item in items:
+      cursor.execute(
+          "INSERT INTO menu_items (business_id, name, price, category) VALUES"
+          f" ({ph}, {ph}, {ph}, {ph})",
+          item,
+      )
+    if DATABASE_URL:
+      cursor.execute(
+          "SELECT setval(pg_get_serial_sequence('businesses', 'id'), (SELECT"
+          " MAX(id) FROM businesses))"
+      )
+    conn.commit()
+  finally:
+    conn.close()
+
+
+def fetch_business_menu(conn, business_id: int) -> list[dict] | None:
+  """Return list of menu item dicts for an active business, or None if business doesn't exist."""
+  cursor = conn.cursor()
+  ph = "%s" if DATABASE_URL else "?"
+
+  cursor.execute(
+      f"SELECT id FROM businesses WHERE id = {ph} AND is_active = 1",
+      (business_id,),
+  )
+  if cursor.fetchone() is None:
+    return None
+
+  cursor.execute(
+      f"""
+        SELECT id, name, price, category
+        FROM menu_items
+        WHERE business_id = {ph} AND is_available = 1
+        ORDER BY id ASC
+        """,
+      (business_id,),
+  )
+  rows = cursor.fetchall()
+  return [
+      {"id": row[0], "name": row[1], "price": float(row[2]), "category": row[3]}
+      for row in rows
+  ]
+
