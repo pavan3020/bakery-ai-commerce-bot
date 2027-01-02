@@ -646,3 +646,168 @@ def create_business_order(
   except Exception:
     conn.rollback()
     raise
+
+VALID_ORDER_TRANSITIONS: dict[str, set[str]] = {
+    "PENDING": {"CONFIRMED", "CANCELLED"},
+    "CONFIRMED": {"PREPARING", "CANCELLED"},
+    "PREPARING": {"READY", "CANCELLED"},
+    "READY": {"COMPLETED"},
+    "COMPLETED": set(),
+    "CANCELLED": set(),
+}
+
+
+def fetch_business_orders(
+    conn,
+    business_id: int,
+    status: str | None = None,
+) -> list[dict] | None:
+  """Return all orders (with line items) for an active business, optionally filtered by status.
+
+  Returns None if business does not exist.
+  """
+  cursor = conn.cursor()
+  ph = "%s" if DATABASE_URL else "?"
+
+  cursor.execute(
+      f"SELECT id FROM businesses WHERE id = {ph} AND is_active = 1",
+      (business_id,),
+  )
+  if cursor.fetchone() is None:
+    return None
+
+  if status:
+    cursor.execute(
+        f"""
+            SELECT id, order_code, business_id, customer_name, customer_phone, notes, total_amount, status
+            FROM business_orders
+            WHERE business_id = {ph} AND status = {ph}
+            ORDER BY id DESC
+            """,
+        (business_id, status),
+    )
+  else:
+    cursor.execute(
+        f"""
+            SELECT id, order_code, business_id, customer_name, customer_phone, notes, total_amount, status
+            FROM business_orders
+            WHERE business_id = {ph}
+            ORDER BY id DESC
+            """,
+        (business_id,),
+    )
+
+  order_rows = cursor.fetchall()
+  orders: list[dict] = []
+
+  for row in order_rows:
+    order_id = row[0]
+    cursor.execute(
+        f"""
+            SELECT menu_item_id, item_name, unit_price, quantity, line_total
+            FROM business_order_items
+            WHERE order_id = {ph}
+            ORDER BY id ASC
+            """,
+        (order_id,),
+    )
+    item_rows = cursor.fetchall()
+    orders.append({
+        "id": order_id,
+        "order_code": row[1],
+        "business_id": row[2],
+        "customer_name": row[3],
+        "customer_phone": row[4],
+        "notes": row[5],
+        "total_amount": float(row[6]),
+        "status": row[7],
+        "items": [
+            {
+                "menu_item_id": ir[0],
+                "item_name": ir[1],
+                "unit_price": float(ir[2]),
+                "quantity": ir[3],
+                "line_total": float(ir[4]),
+            }
+            for ir in item_rows
+        ],
+    })
+
+  return orders
+
+
+def update_business_order_status(
+    conn,
+    business_id: int,
+    order_code: str,
+    new_status: str,
+) -> dict | None:
+  """Transition an order's status for a specific business.
+
+  Returns None if business or order is not found, or raises ValueError on
+  invalid transition.
+  """
+  cursor = conn.cursor()
+  ph = "%s" if DATABASE_URL else "?"
+
+  cursor.execute(
+      f"""
+        SELECT id, order_code, business_id, customer_name, customer_phone, notes, total_amount, status
+        FROM business_orders
+        WHERE business_id = {ph} AND order_code = {ph}
+        """,
+      (business_id, order_code),
+  )
+  row = cursor.fetchone()
+  if row is None:
+    return None
+
+  current_status = row[7]
+  allowed_next = VALID_ORDER_TRANSITIONS.get(current_status, set())
+  if new_status not in allowed_next:
+    raise ValueError(
+        f"Cannot transition order from {current_status} to {new_status}"
+    )
+
+  cursor.execute(
+      f"""
+        UPDATE business_orders
+        SET status = {ph}
+        WHERE id = {ph} AND business_id = {ph}
+        """,
+      (new_status, row[0], business_id),
+  )
+  conn.commit()
+
+  cursor.execute(
+      f"""
+        SELECT menu_item_id, item_name, unit_price, quantity, line_total
+        FROM business_order_items
+        WHERE order_id = {ph}
+        ORDER BY id ASC
+        """,
+      (row[0],),
+  )
+  item_rows = cursor.fetchall()
+
+  return {
+      "id": row[0],
+      "order_code": row[1],
+      "business_id": row[2],
+      "customer_name": row[3],
+      "customer_phone": row[4],
+      "notes": row[5],
+      "total_amount": float(row[6]),
+      "status": new_status,
+      "items": [
+          {
+              "menu_item_id": ir[0],
+              "item_name": ir[1],
+              "unit_price": float(ir[2]),
+              "quantity": ir[3],
+              "line_total": float(ir[4]),
+          }
+          for ir in item_rows
+      ],
+  }
+

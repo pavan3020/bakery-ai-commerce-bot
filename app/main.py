@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from contextlib import asynccontextmanager
-
-from app.schemas.orders import OrderCreateRequest, OrderResponse
+from database import fetch_business_orders, update_business_order_status
+from app.schemas.orders import OrderCreateRequest, OrderResponse,OrderStatus, OrderStatusUpdateRequest
 from database import (
     create_business_order,
     fetch_business_menu,
@@ -90,3 +90,48 @@ def place_business_order(
     raise HTTPException(status_code=404, detail="Business not found")
 
   return order
+
+
+@app.get(
+    "/businesses/{business_id}/orders",
+    response_model=list[OrderResponse],
+)
+def list_business_orders(
+    business_id: int,
+    status: OrderStatus | None = None,
+    db=Depends(get_db),
+):
+  orders = fetch_business_orders(
+      conn=db,
+      business_id=business_id,
+      status=status.value if status else None,
+  )
+  if orders is None:
+    raise HTTPException(status_code=404, detail="Business not found")
+  return orders
+
+
+@app.patch(
+    "/businesses/{business_id}/orders/{order_code}/status",
+    response_model=OrderResponse,
+)
+def change_business_order_status(
+    business_id: int,
+    order_code: str,
+    payload: OrderStatusUpdateRequest,
+    db=Depends(get_db),
+):
+  try:
+    updated_order = update_business_order_status(
+        conn=db,
+        business_id=business_id,
+        order_code=order_code,
+        new_status=payload.status.value,
+    )
+  except ValueError as exc:
+    raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+  if updated_order is None:
+    raise HTTPException(status_code=404, detail="Order not found for business")
+
+  return updated_order

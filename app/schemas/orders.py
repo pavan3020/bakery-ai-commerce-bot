@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 
-
+from enum import Enum
 class OrderItemCreate(BaseModel):
   menu_item_id: int = Field(..., gt=0)
   quantity: int = Field(..., gt=0, le=50)
@@ -31,3 +31,18 @@ class OrderResponse(BaseModel):
   total_amount: float
   status: str
   items: list[OrderItemResponse]
+
+
+
+
+class OrderStatus(str, Enum):
+  PENDING = "PENDING"
+  CONFIRMED = "CONFIRMED"
+  PREPARING = "PREPARING"
+  READY = "READY"
+  COMPLETED = "COMPLETED"
+  CANCELLED = "CANCELLED"
+
+
+class OrderStatusUpdateRequest(BaseModel):
+  status: OrderStatus
